@@ -152,25 +152,26 @@ def mode_fresh(token):
 
 def mode_history(token):
     mp = deye(token, "/device/measurePoints", {"deviceSn": SN}).get("measurePoints") or []
-    base = {"SOC", "BMSSOC", "BatteryPower", "TotalGridPower", "TotalSolarPower", "TotalDCInputPower",
-            "TotalConsumptionPower", "UPSLoadPower", "BatteryVoltage", "BatteryCurrent",
-            "DCVoltagePV1", "DCVoltagePV2", "DCPowerPV1", "DCPowerPV2", "DailyActiveProduction",
-            "DailyEnergyPurchased", "DailyChargingEnergy", "DailyDischargingEnergy", "DailyConsumption"}
-    want = [k for k in mp if k in base or "BMS" in k or "Limit" in k]
-    rep("history measure points:", want)
+    prio = ["BMSSOC", "BatteryPower", "TotalGridPower", "TotalSolarPower", "TotalConsumptionPower",
+            "LoadPhasePowerC", "DCVoltagePV1", "DCVoltagePV2", "BMSCurrent", "BatteryVoltage"]
+    want = [k for k in prio if k in mp]
     hist = os.path.join(out_dir, "hist")
     os.makedirs(hist, exist_ok=True)
     d, last = date.fromisoformat(os.environ["DIAG_START"]), date.fromisoformat(os.environ["DIAG_END"])
+
+    def fetch(day, points, shift):
+        r = deye(token, "/device/history", {"deviceSn": SN, "granularity": 1, "startAt": str(day),
+                                            "endAt": str(day + timedelta(days=shift)), "measurePoints": points})
+        return r.get("dataList") or []
+
+    # The API rejects an empty endAt and long point lists; find a combination that works on the last day.
+    combo = next(((n, sh) for n in (10, 6, 4, 2) for sh in (0, 1) if fetch(last, want[:n], sh)), None)
+    rep("history points/shift:", combo, want)
+    if not combo:
+        raise RuntimeError("no working history query")
     n = 0
-    shift = 0  # API rejects an empty endAt; find out once whether it wants the same day or the next
     while d <= last:
-        frames = []
-        for shift in ([shift] if n else [0, 1]):
-            r = deye(token, "/device/history", {"deviceSn": SN, "granularity": 1, "startAt": str(d),
-                                                "endAt": str(d + timedelta(days=shift)), "measurePoints": want})
-            frames = r.get("dataList") or []
-            if frames:
-                break
+        frames = fetch(d, want[:combo[0]], combo[1])
         n += bool(frames)
         with open(os.path.join(hist, f"{d}.json"), "w", encoding="utf-8") as f:
             json.dump(frames, f)
