@@ -125,7 +125,7 @@ def mode_daily(token):
     for s in stations(token).get("stationList") or []:
         sid = s.get("id")
         show("station monthly", deye(token, "/station/history", {
-            "stationId": sid, "granularity": 3, "startAt": f"{today.year - 1}-{today.month:02d}",
+            "stationId": sid, "granularity": 3, "startAt": f"{today.year - 1}-{today.month % 12 + 1:02d}",
             "endAt": f"{today.year}-{today.month:02d}"}))
         end = today
         for _ in range(12):
@@ -162,10 +162,15 @@ def mode_history(token):
     os.makedirs(hist, exist_ok=True)
     d, last = date.fromisoformat(os.environ["DIAG_START"]), date.fromisoformat(os.environ["DIAG_END"])
     n = 0
+    shift = 0  # API rejects an empty endAt; find out once whether it wants the same day or the next
     while d <= last:
-        r = deye(token, "/device/history", {"deviceSn": SN, "granularity": 1, "startAt": str(d),
-                                            "measurePoints": want})
-        frames = r.get("dataList") or []
+        frames = []
+        for shift in ([shift] if n else [0, 1]):
+            r = deye(token, "/device/history", {"deviceSn": SN, "granularity": 1, "startAt": str(d),
+                                                "endAt": str(d + timedelta(days=shift)), "measurePoints": want})
+            frames = r.get("dataList") or []
+            if frames:
+                break
         n += bool(frames)
         with open(os.path.join(hist, f"{d}.json"), "w", encoding="utf-8") as f:
             json.dump(frames, f)
