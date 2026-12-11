@@ -1,0 +1,64 @@
+# TEMPORARY: Phase 1 read-only diagnostics. Manual trigger only. Remove when the investigation is complete.
+# Sends only read requests to Deye Cloud and Hive OS. Results are encrypted before upload because this repo is public.
+name: Phase 1 diagnostics (temporary, read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      modes:
+        description: "Space-separated: deye liveread hive daily fresh history"
+        default: "deye hive"
+      start:
+        description: "history start date YYYY-MM-DD"
+        default: ""
+      end:
+        description: "history end date YYYY-MM-DD"
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - run: pip install requests
+
+      - name: Probe (read-only)
+        env:
+          APP_ID: ${{ secrets.APP_ID }}
+          APP_SECRET: ${{ secrets.APP_SECRET }}
+          DEYE_EMAIL: ${{ secrets.DEYE_EMAIL }}
+          DEYE_PASSWORD: ${{ secrets.DEYE_PASSWORD }}
+          DEVICE_SN: ${{ secrets.DEVICE_SN }}
+          HIVEOS_API_TOKEN: ${{ secrets.HIVEOS_API_TOKEN }}
+          HIVE_FARM_IDS: ${{ secrets.HIVE_FARM_IDS }}
+          DIAG_MODES: ${{ inputs.modes }}
+          DIAG_START: ${{ inputs.start }}
+          DIAG_END: ${{ inputs.end }}
+        run: python tools/diag_probe.py out $DIAG_MODES
+
+      - name: Encrypt results
+        if: always()
+        run: |
+          tar czf out.tgz out
+          openssl rand -hex 32 > k
+          openssl enc -aes-256-cbc -pbkdf2 -pass file:k -in out.tgz -out out.tgz.enc
+          openssl pkeyutl -encrypt -pubin -inkey tools/diag_pub.pem -in k -out k.enc
+          rm -rf out out.tgz k
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnostics
+          path: |
+            out.tgz.enc
+            k.enc
+          retention-days: 1
