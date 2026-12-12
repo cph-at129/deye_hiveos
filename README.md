@@ -36,9 +36,9 @@ Why these rules:
 - **Blind means stop.** A wrong stop costs a few cents of mining. A wrong start costs euros per day.
 
 The miner state comes from Hive OS on every run, not from memory. A rig that rebooted and started
-mining by itself is stopped again on the next run. A rig counts as mining when it reports hashrate
-**or** its GPUs draw more than 40 W each on average, so a miner that is starting up or has lost its
-pool is still seen as running. Offline rigs are skipped, and only workers named in `HIVE_WORKERS`
+mining by itself is stopped again on the next run. Hive has no running/stopped flag, so a rig counts
+as mining when it reports hashrate, **or** has a miner start time, **or** its GPUs draw more than 70 W
+each on average. A miner that is starting up or has lost its pool is therefore still seen as running. Offline rigs are skipped, and only workers named in `HIVE_WORKERS`
 are ever read or commanded.
 
 After a command the run waits and checks that the rig obeyed (up to 60 s for a stop, 120 s for a start).
@@ -54,7 +54,7 @@ Every run prints one JSON line:
 {"time": "2026-12-12T10:05:31Z", "mode": "dry-run",
  "telemetry": {"soc": 100.0, "grid_w": 25.0, "pv_w": 2140.0, "batt_w": -3.0, "load_w": 2110.0, "age_s": 187, "online": true},
  "stop_soc": 95.0, "target": "on", "reason": "surplus",
- "workers": [{"w": 1, "online": true, "gpus": 6, "gpu_w": 96, "hashing": false, "started": false, "mining": false,
+ "workers": [{"w": 1, "online": true, "gpus": 6, "gpu_w": 240, "hashing": false, "started": false, "mining": false,
               "action": "miner start (dry run, not sent)"}],
  "status": "ok", "problems": [], "notes": []}
 ```
@@ -135,7 +135,7 @@ List only rigs that are on the same electrical supply as the inverter. Nothing e
 | `GRID_IMPORT_START_MAX_W` | `100` | Do not start above this grid import |
 | `PV_START_MIN_W` | `200` | Do not start below this PV power |
 | `MAX_TELEMETRY_AGE_S` | `900` | Older data counts as blind |
-| `GPU_MINING_W` | `40` | Average watts per GPU above which a rig counts as mining |
+| `GPU_MINING_W` | `70` | Average watts per GPU above which a rig counts as mining (seen: 40–48 W stopped, 97–174 W mining) |
 | `WATCHDOG_MAX_GAP_MIN` | *(off)* | Backup workflow fails if cron-job.org produced no successful run for this many minutes. Set to `30` once cron-job.org is running. |
 
 ### 3. cron-job.org
@@ -201,8 +201,9 @@ On Windows, `pip install tzdata` is needed to run `deye_monitor.py` itself (not 
 - An offline rig cannot be commanded. If a rig loses its internet connection while mining, it keeps
   mining until it is back online.
 - Rigs stopped with `miner stop` still draw idle power. See `docs/idle-power-measurement.md`.
-- If a miner cannot start (pool down, miner crash), the start command is repeated on each run while
-  the start condition holds. On a running miner it does nothing.
+- If a miner process cannot start at all, the start command is repeated on each run while the start
+  condition holds. A miner that started but is not hashing yet (pool down) counts as running and gets
+  no further commands.
 
 ## Disclaimer
 

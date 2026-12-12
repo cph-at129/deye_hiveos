@@ -37,7 +37,7 @@ def deye_latest(soc=100, grid=20, pv=3000, age=120):
 def rig(worker_id, mining=True, online=True, gpus=6):
     """A Hive worker object, shaped like the real API response (values seen on the real rigs)."""
     w = {"id": worker_id, "name": f"rigname-SECRET-{worker_id}", "stats": {"online": online},
-         "gpu_stats": [{"power": 130 if mining else 16} for _ in range(gpus)],
+         "gpu_stats": [{"power": 130 if mining else 48} for _ in range(gpus)],  # 48 W: highest idle seen
          "miners_summary": {"hashrates": [{"miner": "srbminer", "hash": 4.5e11}]} if mining else None}
     if mining:
         w["stats"]["miner_start_time"] = NOW - 3600
@@ -152,21 +152,31 @@ class ConfigTest(unittest.TestCase):
 
 class WorkerStateTest(unittest.TestCase):
     def state(self, w):
-        return m.worker_state(w, 40)
+        return m.worker_state(w, 70)
 
     def test_running_and_stopped(self):
         self.assertTrue(self.state(rig(1))["mining"])
-        self.assertFalse(self.state(rig(1, mining=False))["mining"])  # 16 W per GPU, no hashrate
+        self.assertFalse(self.state(rig(1, mining=False))["mining"])  # idle GPUs, no hashrate, not started
 
     def test_starting_up_or_pool_lost_still_counts_as_mining(self):
         w = rig(1)
-        w["miners_summary"] = {"hashrates": [{"hash": 0}]}  # no shares, GPUs still loaded
-        self.assertTrue(self.state(w)["mining"])
+        w["miners_summary"] = {"hashrates": [{"hash": 0}]}  # no shares yet
+        w["gpu_stats"] = [{"power": 45}] * 6  # GPUs not loaded yet
+        self.assertTrue(self.state(w)["mining"])  # miner_start_time alone is enough
         w["miners_summary"] = None
         self.assertTrue(self.state(w)["mining"])
 
+    def test_loaded_gpus_without_any_hive_miner_signal_count_as_mining(self):
+        w = rig(1)
+        w["miners_summary"] = None
+        del w["stats"]["miner_start_time"]
+        self.assertTrue(self.state(w)["mining"])  # 130 W per GPU
+        w["gpu_stats"] = [{"power": 70}] * 6  # threshold is strict ">"
+        self.assertFalse(self.state(w)["mining"])
+
     def test_hashrate_without_power_sensors(self):
         w = rig(1)
+        del w["stats"]["miner_start_time"]
         w["gpu_stats"] = [{"power": None}, {}]
         self.assertTrue(self.state(w)["mining"])
         w["gpu_stats"], w["miners_summary"] = None, None

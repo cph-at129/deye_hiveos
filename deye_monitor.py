@@ -77,7 +77,7 @@ def load_config(env=None):
         "grid_start_max_w": num("GRID_IMPORT_START_MAX_W", 100),
         "pv_start_min_w": num("PV_START_MIN_W", 200),
         "max_age_s": num("MAX_TELEMETRY_AGE_S", 900),
-        "gpu_mining_w": num("GPU_MINING_W", 40),  # average watts per GPU above which a rig counts as mining
+        "gpu_mining_w": num("GPU_MINING_W", 70),  # average watts per GPU above which a rig counts as mining
         "hive_token": text("HIVEOS_API_TOKEN"),
         "app_id": text("APP_ID"),
         "app_secret": text("APP_SECRET"),
@@ -112,8 +112,10 @@ def decide(t, stop, cfg):
 def worker_state(w, gpu_mining_w):
     """Hive worker object (or None if not found) -> what the controller needs to know.
 
-    Hive has no running/stopped flag. A rig counts as mining when it reports hashrate OR its GPUs
-    draw power: a miner that is initialising or has lost its pool hashes nothing but still burns watts.
+    Hive has no running/stopped flag. Seen on the real rigs: a running miner has hashrate entries and
+    stats.miner_start_time, at 97-174 W per GPU; a stopped one has neither, at 40-48 W per GPU.
+    Any one signal counts as mining, so a miner that is initialising or has lost its pool (no hashrate,
+    little power, but started) is still seen as running, and so are loaded GPUs Hive reports nothing for.
     """
     if w is None:
         return {"found": False, "online": False, "mining": False}
@@ -122,14 +124,15 @@ def worker_state(w, gpu_mining_w):
     gpu_w = sum((g.get("power") or 0) for g in gpus)
     rates = (w.get("miners_summary") or {}).get("hashrates") or []
     hashing = any((h.get("hash") or 0) > 0 for h in rates)
+    started = stats.get("miner_start_time") is not None
     return {
         "found": True,
         "online": bool(stats.get("online")),
         "gpus": len(gpus),
         "gpu_w": gpu_w,
         "hashing": hashing,
-        "started": stats.get("miner_start_time") is not None,  # logged only, semantics after a stop unverified
-        "mining": hashing or (bool(gpus) and gpu_w > gpu_mining_w * len(gpus)),
+        "started": started,
+        "mining": hashing or started or (bool(gpus) and gpu_w > gpu_mining_w * len(gpus)),
     }
 
 

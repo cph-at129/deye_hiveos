@@ -80,12 +80,15 @@ Base URL `https://api2.hiveos.farm/api/v2`. The API is available on paid farms.
 | Field | Mining | Stopped |
 |-------|--------|---------|
 | `stats.online` | true | true |
-| `miners_summary.hashrates[].hash` | above zero | no hashrate entries (from hourly metric history) |
-| `gpu_stats[].power` | 97–174 W per GPU | 12–21 W per GPU (from hourly metric history) |
-| `stats.miner_start_time` | set | not yet observed |
+| `miners_summary.hashrates[].hash` | above zero | no hashrate reported |
+| `stats.miner_start_time` | set | absent |
+| `gpu_stats[].power` | 97–174 W per GPU | 40–48 W per GPU with the current overclock (locked core clocks); 12–21 W per GPU in older hourly metric history |
 
-- There is **no explicit running/stopped field**. The controller uses hashrate above zero or average
-  GPU power above 40 W. `gpu_stats[].power` is a software sensor reading of the GPU alone, not wall power.
+- There is **no explicit running/stopped field**. The controller treats any one of these as mining:
+  hashrate above zero, a miner start time, or average GPU power above 70 W. `gpu_stats[].power` is a
+  software sensor reading of the GPU alone, not wall power.
+- The first dry run found the rigs stopped and corrected the original 40 W threshold: one rig idled at
+  48 W per GPU and would have been taken for mining.
 - `POST /farms/{farm}/workers/{worker}/command` with `{"command":"exec","data":{"cmd":"miner stop"}}`
   is the command path the previous controller used for 263 real transitions.
 - **`miner stop` does not survive a reboot.** Seen live: both rigs rebooted and resumed mining on their
@@ -99,10 +102,9 @@ Base URL `https://api2.hiveos.farm/api/v2`. The API is available on paid farms.
 - Farm schedules exist (`/farms/{farm}/schedules`) but target tags, may require a flight sheet, and
   their reliability was not tested. They are not used.
 
-Still to observe on the real rigs: what `miners_summary` and `stats.miner_start_time` contain right
-after a `miner stop`. The dry-run log prints `hashing`, `gpu_w` and `started` separately for that
-reason. If Hive kept reporting an old hashrate after a stop, the controller would keep sending stops
-and report `stop_unverified`; check this before setting `MINING_CONTROL=live`.
+Still to observe on the real rigs: the same fields during miner start-up and during a pool outage,
+and how quickly they change after a command. The dry-run log prints `hashing`, `started` and `gpu_w`
+separately for that reason.
 
 ## 4. The nightly grid charge
 

@@ -1,12 +1,22 @@
 # Measuring idle power of the rigs
 
-`miner stop` stops hashing but leaves the rig running. What it still draws at the wall is unknown:
-history shows the load without mining at 0.5–0.6 kW whether the rigs were idle or absent, so the idle
-share is somewhere between 0 and about 350 W. Hive's GPU sensors suggest about 190 W for 11 idle
-GPUs, before motherboards, fans and power-supply losses.
+`miner stop` stops hashing but leaves the rig running. What it still draws at the wall has not been
+measured properly yet, but the first readings point to a large figure:
 
-It matters in the dark months. At 300 W, idle rigs use about 7 kWh a day, most of it bought. If the
-measured figure is above roughly 150 W, powering the rigs off overnight is worth setting up.
+- With the miners stopped, Hive's GPU sensors read 40–48 W per GPU: **about 480 W for the 11 GPUs**,
+  before motherboards, fans and power-supply losses. Older metric history shows 12–21 W per GPU when
+  stopped, so the current overclock profile (locked core clocks) probably keeps the cards from idling down.
+- The property load was about 2.0 kW at night with the miners running and about 0.7 kW the next
+  morning with them stopped.
+- History shows a load of 0.5–0.6 kW whenever the miners were not hashing. Most of that may be the
+  idle rigs rather than the house.
+
+So the idle draw is probably around 0.5 kW, but it has to be measured against a period with the rigs
+powered off.
+
+It matters in the dark months. At 500 W, idle rigs use 12 kWh a day, and in weeks without enough sun
+to fill the battery all of it is bought. If the measured figure is above roughly 150 W, powering the
+rigs off when no sun is expected is worth more than any tuning of the controller.
 
 **This procedure stops and powers off real rigs. Agree on a time first; nothing here runs by itself.**
 
@@ -58,4 +68,4 @@ stops them, so in practice it matters only for step 1.
 |------------|------------|
 | Below about 100 W | Leave as is |
 | 100–150 W | Borderline; decide after a winter month of real data |
-| Above about 150 W | Test overnight power-off on one rig. Hive's `sreboot wakealarm <seconds>` shuts a rig down and wakes it by the motherboard clock, but only if the BIOS supports RTC wake. A rig that does not wake needs someone on site. |
+| Above about 150 W | First check whether a different overclock profile lets the GPUs idle down (compare `gpu_w` in the controller log before and after). Then test overnight power-off on one rig. Hive's `sreboot wakealarm <seconds>` shuts a rig down and wakes it by the motherboard clock, but only if the BIOS supports RTC wake. A rig that does not wake needs someone on site. |
