@@ -38,14 +38,15 @@ jobs:
           fi
 
       # Fails (GitHub then emails the owner) when the primary trigger has produced no successful
-      # controller run for too long. Runs started by this workflow belong to github-actions[bot] and do not count.
+      # controller run for too long. Runs started by this workflow belong to github-actions[bot] and do
+      # not count. The newest 50 runs are filtered here: GitHub's own actor/status filters lag by minutes.
       - name: Primary trigger watchdog
         if: vars.WATCHDOG_MAX_GAP_MIN != ''
         env:
           MAX_GAP_MIN: ${{ vars.WATCHDOG_MAX_GAP_MIN }}
         run: |
-          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow monitor.yml --user "$GITHUB_REPOSITORY_OWNER" \
-            --status success --limit 1 --json createdAt --jq '.[0].createdAt // empty')
+          last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/monitor.yml/runs?per_page=50" \
+            --jq "[.workflow_runs[] | select(.conclusion == \"success\" and .actor.login == \"$GITHUB_REPOSITORY_OWNER\")][0].created_at // empty")
           age_min=$(( ( $(date +%s) - $(date -d "${last:-1970-01-01}" +%s) ) / 60 ))
           echo "Newest successful controller run started by $GITHUB_REPOSITORY_OWNER: ${age_min} minutes ago (limit ${MAX_GAP_MIN})"
           if [ "$age_min" -gt "$MAX_GAP_MIN" ]; then
