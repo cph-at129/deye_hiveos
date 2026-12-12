@@ -1,0 +1,53 @@
+name: Backup trigger and watchdog
+
+# GitHub's own scheduler is late and skips runs (measured here: 3-25 runs a day for a 15-minute cron),
+# so it is only the second trigger. This workflow also watches the first one and keeps itself alive.
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+
+permissions:
+  actions: write   # start monitor.yml, read its runs
+  contents: write  # keepalive commit
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Start the controller
+        run: gh workflow run monitor.yml -R "$GITHUB_REPOSITORY" --ref "${{ github.event.repository.default_branch }}"
+
+      # GitHub disables scheduled workflows in a public repository after 60 days without repository
+      # activity. Once the newest commit is 30 days old, commit a real file change (a date marker):
+      # that is the kind of commit that kept this repository's schedule alive before.
+      - uses: actions/checkout@v4
+      - name: Keepalive commit
+        run: |
+          age_days=$(( ( $(date +%s) - $(git log -1 --format=%ct) ) / 86400 ))
+          echo "Newest commit is ${age_days} days old"
+          if [ "$age_days" -ge 30 ]; then
+            date -u +%F > .github/keepalive
+            git add .github/keepalive
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Keepalive: keep the scheduled backup trigger enabled"
+            git push
+          fi
+
+      # Fails (GitHub then emails the owner) when the primary trigger has produced no successful
+      # controller run for too long. Runs started by this workflow belong to github-actions[bot] and do not count.
+      - name: Primary trigger watchdog
+        if: vars.WATCHDOG_MAX_GAP_MIN != ''
+        env:
+          MAX_GAP_MIN: ${{ vars.WATCHDOG_MAX_GAP_MIN }}
+        run: |
+          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow monitor.yml --user "$GITHUB_REPOSITORY_OWNER" \
+            --status success --limit 1 --json createdAt --jq '.[0].createdAt // empty')
+          age_min=$(( ( $(date +%s) - $(date -d "${last:-1970-01-01}" +%s) ) / 60 ))
+          echo "Newest successful controller run started by $GITHUB_REPOSITORY_OWNER: ${age_min} minutes ago (limit ${MAX_GAP_MIN})"
+          if [ "$age_min" -gt "$MAX_GAP_MIN" ]; then
+            echo "::error::Primary trigger (cron-job.org) has produced no successful controller run for ${age_min} minutes"
+            exit 1
+          fi

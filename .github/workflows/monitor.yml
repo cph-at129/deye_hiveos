@@ -1,34 +1,36 @@
-name: Deye Battery Monitor
+name: Solar Mining Controller
 
+# Started only by workflow_dispatch: every 5 minutes by cron-job.org (primary) and by backup.yml (secondary).
+# It has no schedule of its own, so GitHub's 60-day inactivity rule for scheduled workflows cannot disable it.
 on:
-  schedule:
-    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+  issues: write
+
+# One run at a time. A newer queued run replaces an older queued one; a running one is never cancelled.
+concurrency:
+  group: monitor
+  cancel-in-progress: false
 
 jobs:
-  check-battery:
+  control:
     runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
         with:
-          python-version: '3.10'
+          persist-credentials: false
 
-      - name: Install Requirements
-        run: pip install requests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
-      - name: Debug env
-        run: |
-          echo "TOKEN: ${HIVEOS_API_TOKEN:+SET}"
-          echo "FARMS: ${HIVE_FARM_IDS:+SET}"
+      - run: pip install --quiet requests
 
-      - name: Run Monitor Script
+      - name: Run controller
+        id: controller
         env:
           APP_ID: ${{ secrets.APP_ID }}
           APP_SECRET: ${{ secrets.APP_SECRET }}
@@ -36,16 +38,41 @@ jobs:
           DEYE_PASSWORD: ${{ secrets.DEYE_PASSWORD }}
           DEVICE_SN: ${{ secrets.DEVICE_SN }}
           HIVEOS_API_TOKEN: ${{ secrets.HIVEOS_API_TOKEN }}
-          HIVE_FARM_IDS: ${{ secrets.HIVE_FARM_IDS }}
-          HIVEOS_API_BASE: ${{ vars.HIVEOS_API_BASE }}
+          HIVE_WORKERS: ${{ secrets.HIVE_WORKERS }}
+          # Commands are sent only when this variable is exactly "live". Anything else is a dry run.
+          MINING_CONTROL: ${{ vars.MINING_CONTROL }}
+          # Optional tuning. Empty means the default in deye_monitor.py.
           MINING_START_SOC: ${{ vars.MINING_START_SOC }}
           MINING_STOP_SOC: ${{ vars.MINING_STOP_SOC }}
+          MINING_STOP_SOC_WINTER: ${{ vars.MINING_STOP_SOC_WINTER }}
+          MINING_STOP_SOC_SUMMER: ${{ vars.MINING_STOP_SOC_SUMMER }}
+          GRID_IMPORT_STOP_W: ${{ vars.GRID_IMPORT_STOP_W }}
+          GRID_IMPORT_START_MAX_W: ${{ vars.GRID_IMPORT_START_MAX_W }}
+          PV_START_MIN_W: ${{ vars.PV_START_MIN_W }}
+          MAX_TELEMETRY_AGE_S: ${{ vars.MAX_TELEMETRY_AGE_S }}
+          GPU_MINING_W: ${{ vars.GPU_MINING_W }}
         run: python deye_monitor.py
 
-      - name: Save Mining State
+      # One open issue per incident instead of one email per run: opened on the first problem,
+      # closed by the first clean run. A crash before the status is written counts as "failed".
+      - name: Alert issue
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.controller.outputs.status }}
+          PROBLEMS: ${{ steps.controller.outputs.problems }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          git config --global user.name 'GitHub Action Bot'
-          git config --global user.email 'action@github.com'
-          git add mining_control_state.txt || true
-          git commit -m "Update Hive mining control state" || true
-          git push || true
+          status="${STATUS:-failed}"
+          open=$(gh issue list -R "$GITHUB_REPOSITORY" --label controller-alert --state open --json number --jq '.[0].number // empty')
+          if [ "$status" = ok ]; then
+            [ -z "$open" ] || gh issue close "$open" -R "$GITHUB_REPOSITORY" --comment "Recovered. Clean run: $RUN_URL"
+          elif [ -z "$open" ]; then
+            gh label create controller-alert -R "$GITHUB_REPOSITORY" --color B60205 --force
+            gh issue create -R "$GITHUB_REPOSITORY" --label controller-alert \
+              --title "Mining controller: $status" \
+              --body "@$GITHUB_REPOSITORY_OWNER the controller reported **$status** (${PROBLEMS:-no status written}). First affected run: $RUN_URL
+
+          \`failed\` means the miners may be running and the controller could not confirm or correct it: check Hive OS. \`degraded\` means the miners are confirmed safe but something needs a look. The meaning of each problem is in the README. This issue closes itself after the next clean run."
+          fi
