@@ -1,0 +1,47 @@
+# TEMPORARY: read-only probe of the Tuya smart socket. Manual trigger only. Remove when the investigation is complete.
+# Sends GET requests only. Results are encrypted before upload because this repo is public.
+name: Socket diagnostics (temporary, read-only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: pip install requests
+
+      - name: Probe (read-only)
+        env:
+          TUYA_ACCESS_ID: ${{ secrets.TUYA_ACCESS_ID }}
+          TUYA_ACCESS_SECRET: ${{ secrets.TUYA_ACCESS_SECRET }}
+          TUYA_DEVICE_ID: ${{ secrets.TUYA_DEVICE_ID }}
+        run: python tools/tuya_probe.py out
+
+      - name: Encrypt results
+        if: always()
+        run: |
+          tar czf out.tgz out
+          openssl rand -hex 32 > k
+          openssl enc -aes-256-cbc -pbkdf2 -pass file:k -in out.tgz -out out.tgz.enc
+          openssl pkeyutl -encrypt -pubin -inkey tools/diag_pub.pem -in k -out k.enc
+          rm -rf out out.tgz k
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnostics
+          path: |
+            out.tgz.enc
+            k.enc
+          retention-days: 1
