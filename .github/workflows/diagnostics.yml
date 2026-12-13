@@ -4,6 +4,13 @@ name: Socket diagnostics (temporary, read-only)
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "empty = full probe, power = older power log only"
+        default: ""
+      end_ms:
+        description: "power mode: end of window, epoch ms"
+        default: ""
 
 permissions:
   contents: read
@@ -26,7 +33,9 @@ jobs:
           TUYA_ACCESS_ID: ${{ secrets.TUYA_ACCESS_ID }}
           TUYA_ACCESS_SECRET: ${{ secrets.TUYA_ACCESS_SECRET }}
           TUYA_DEVICE_ID: ${{ secrets.TUYA_DEVICE_ID }}
-        run: python tools/tuya_probe.py out
+          PROBE_MODE: ${{ inputs.mode }}
+          PROBE_END_MS: ${{ inputs.end_ms }}
+        run: python tools/tuya_probe.py out $PROBE_MODE
 
       - name: Encrypt results
         if: always()

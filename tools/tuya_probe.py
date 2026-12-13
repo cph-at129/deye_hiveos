@@ -4,7 +4,7 @@ Sends GET requests only: it cannot switch the socket or change its countdown.
 The repository is public: results go to files that the workflow encrypts. The log gets
 endpoint names, success flags and Tuya error codes, nothing else.
 
-usage: python tools/tuya_probe.py OUT_DIR
+usage: python tools/tuya_probe.py OUT_DIR [power]
 """
 import hashlib
 import hmac
@@ -104,6 +104,10 @@ def main():
         return 1
 
     base = f"/v1.0/devices/{DEV}"
+    if sys.argv[2:] == ["power"]:  # older cur_power rows only: 7 days back up to PROBE_END_MS
+        end = int(os.environ.get("PROBE_END_MS") or time.time() * 1000)
+        logs("power", host, token, int((time.time() - 7 * 86400) * 1000), end, 90, type=7, codes="cur_power")
+        return 0
     status = call("status", host, base + "/status", token)
     codes = [s.get("code", "") for s in status.get("result") or []]
     call("specifications", host, base + "/specifications", token)
